@@ -1,0 +1,29 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.*
+
+# Next.js & OpenNext / Cloudflare build outputs
+/.next/
+/.open-next/
+/.wrangler/
+/out/
+/build
+next-env.d.ts
+tsconfig.tsbuildinfo
+
+# Environment & secrets
+.env
+.env*.local
+
+# Local SQLite database & uploaded recordings
+/prisma/dev.db
+/prisma/dev.db-journal
+/uploads/
+
+# Logs & OS files
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.DS_Store
+Thumbs.db

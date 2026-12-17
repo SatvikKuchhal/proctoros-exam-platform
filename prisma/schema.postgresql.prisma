@@ -1,0 +1,333 @@
+// Production PostgreSQL Prisma Schema
+// To use PostgreSQL in production:
+// 1. Copy this file over prisma/schema.prisma (or pass --schema=prisma/schema.postgresql.prisma)
+// 2. Set DATABASE_URL="postgresql://proctoros:proctoros_pass@localhost:5432/proctoros?schema=public"
+// 3. Run: npx prisma migrate dev --name init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  permissions String
+  users       User[]
+  createdAt   DateTime @default(now())
+}
+
+model User {
+  id            String         @id @default(cuid())
+  email         String         @unique
+  passwordHash  String
+  name          String
+  avatarUrl     String?
+  roleId        String
+  role          Role           @relation(fields: [roleId], references: [id])
+  isActive      Boolean        @default(true)
+  lastLoginAt   DateTime?
+  student       Student?
+  administrator Administrator?
+  auditLogs     AuditLog[]
+  notifications Notification[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@index([email])
+  @@index([roleId])
+}
+
+model Batch {
+  id          String    @id @default(cuid())
+  name        String
+  code        String    @unique
+  description String?
+  students    Student[]
+  createdAt   DateTime  @default(now())
+}
+
+model Student {
+  id                 String               @id @default(cuid())
+  userId             String               @unique
+  user               User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  studentCode        String               @unique
+  batchId            String?
+  batch              Batch?               @relation(fields: [batchId], references: [id])
+  department         String?
+  phone              String?
+  consentAcceptedAt  DateTime?
+  studentExams       StudentExamination[]
+  createdAt          DateTime             @default(now())
+
+  @@index([studentCode])
+  @@index([batchId])
+}
+
+model Administrator {
+  id           String        @id @default(cuid())
+  userId       String        @unique
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  adminCode    String        @unique
+  department   String?
+  title        String?
+  createdExams Examination[]
+  reviews      AdminReview[]
+  createdAt    DateTime      @default(now())
+}
+
+model Examination {
+  id                 String               @id @default(cuid())
+  title              String
+  code               String               @unique
+  description        String?
+  instructions       String
+  durationMinutes    Int
+  startTime          DateTime
+  endTime            DateTime
+  totalMarks         Float                @default(100)
+  passingMarks       Float                @default(40)
+  negativeMarking    Boolean              @default(false)
+  randomizeQuestions Boolean              @default(false)
+  randomizeOptions   Boolean              @default(false)
+  autoSubmit         Boolean              @default(true)
+  requireWebcam      Boolean              @default(true)
+  requireMicrophone  Boolean              @default(true)
+  requireScreenShare Boolean              @default(true)
+  requireFullscreen  Boolean              @default(true)
+  recordWebcam       Boolean              @default(false)
+  recordScreen       Boolean              @default(false)
+  recordAudio        Boolean              @default(false)
+  retentionDays      Int                  @default(30)
+  status             String               @default("SCHEDULED")
+  createdById        String
+  createdBy          Administrator        @relation(fields: [createdById], references: [id])
+  questions          Question[]
+  studentExams       StudentExamination[]
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  @@index([status])
+  @@index([startTime, endTime])
+}
+
+model Question {
+  id                 String      @id @default(cuid())
+  examinationId      String
+  examination        Examination @relation(fields: [examinationId], references: [id], onDelete: Cascade)
+  type               String
+  prompt             String
+  codeLanguage       String?
+  codeStarter        String?
+  marks              Float       @default(1)
+  negativeMarks      Float       @default(0)
+  orderIndex         Int         @default(0)
+  explanation        String?
+  correctNumerical   Float?
+  numericalTolerance Float?      @default(0.01)
+  options            Option[]
+  answers            Answer[]
+  createdAt          DateTime    @default(now())
+
+  @@index([examinationId])
+}
+
+model Option {
+  id         String   @id @default(cuid())
+  questionId String
+  question   Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  label      String
+  isCorrect  Boolean  @default(false)
+  orderIndex Int      @default(0)
+
+  @@index([questionId])
+}
+
+model StudentExamination {
+  id               String          @id @default(cuid())
+  studentId        String
+  student          Student         @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  examinationId    String
+  examination      Examination     @relation(fields: [examinationId], references: [id], onDelete: Cascade)
+  assignedAt       DateTime        @default(now())
+  status           String          @default("REGISTERED")
+  startedAt        DateTime?
+  submittedAt      DateTime?
+  score            Float?
+  totalMarks       Float?
+  percentage       Float?
+  timeSpentSeconds Int             @default(0)
+  answers          Answer[]
+  sessions         ExamSession[]
+  riskAssessment   RiskAssessment?
+  adminReview      AdminReview?
+
+  @@unique([studentId, examinationId])
+  @@index([status])
+}
+
+model Answer {
+  id                   String             @id @default(cuid())
+  studentExaminationId String
+  studentExamination   StudentExamination @relation(fields: [studentExaminationId], references: [id], onDelete: Cascade)
+  questionId           String
+  question             Question           @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  selectedOptionIds    String?
+  numericalAnswer      Float?
+  textAnswer           String?
+  codeAnswer           String?
+  isMarkedForReview    Boolean            @default(false)
+  isCorrect            Boolean?
+  marksAwarded         Float?
+  savedAt              DateTime           @default(now())
+
+  @@unique([studentExaminationId, questionId])
+  @@index([studentExaminationId])
+}
+
+model ExamSession {
+  id                   String             @id @default(cuid())
+  studentExaminationId String
+  studentExamination   StudentExamination @relation(fields: [studentExaminationId], references: [id], onDelete: Cascade)
+  status               String             @default("ACTIVE")
+  startedAt            DateTime           @default(now())
+  endedAt              DateTime?
+  lastHeartbeatAt      DateTime           @default(now())
+  ipAddress            String?
+  approximateRegion    String?
+  userAgent            String?
+  consentGiven         Boolean            @default(false)
+  consentTimestamp     DateTime?
+  loginTimestamp       DateTime           @default(now())
+  logoutTimestamp      DateTime?
+  deviceInfo           DeviceInformation?
+  proctoringEvents     ProctoringEvent[]
+  recordings           Recording[]
+
+  @@index([studentExaminationId])
+  @@index([status])
+}
+
+model DeviceInformation {
+  id                 String      @id @default(cuid())
+  examSessionId      String      @unique
+  examSession        ExamSession @relation(fields: [examSessionId], references: [id], onDelete: Cascade)
+  browserName        String?
+  browserVersion     String?
+  browserEngine      String?
+  osName             String?
+  osVersion          String?
+  deviceType         String?
+  screenResolution   String?
+  viewportDimensions String?
+  outerDimensions    String?
+  pixelRatio         Float?
+  isMultiMonitor     Boolean?
+  timezone           String?
+  language           String?
+  networkType        String?
+  networkDownlink    String?
+  networkRttMs       Int?
+  cpuCores           Int?
+  deviceMemoryGb     Float?
+  gpuRenderer        String?
+  cameraLabel        String?
+  micLabel           String?
+  isWebdriver        Boolean?
+  extendedJson       String?
+  createdAt          DateTime    @default(now())
+}
+
+model ProctoringEvent {
+  id            String      @id @default(cuid())
+  examSessionId String
+  examSession   ExamSession @relation(fields: [examSessionId], references: [id], onDelete: Cascade)
+  eventType     String
+  category      String
+  severity      String
+  description   String
+  metadataJson  String?
+  confidence    Float?
+  timestamp     DateTime    @default(now())
+
+  @@index([examSessionId])
+  @@index([eventType])
+  @@index([timestamp])
+}
+
+model Recording {
+  id              String      @id @default(cuid())
+  examSessionId   String
+  examSession     ExamSession @relation(fields: [examSessionId], references: [id], onDelete: Cascade)
+  type            String
+  filePath        String
+  mimeType        String
+  durationSeconds Int?
+  sizeBytes       Int?
+  expiresAt       DateTime?
+  capturedAt      DateTime    @default(now())
+
+  @@index([examSessionId])
+  @@index([expiresAt])
+}
+
+model RiskAssessment {
+  id                   String             @id @default(cuid())
+  studentExaminationId String             @unique
+  studentExamination   StudentExamination @relation(fields: [studentExaminationId], references: [id], onDelete: Cascade)
+  overallScore         Float              @default(0)
+  riskLevel            String             @default("LOW")
+  indicatorsJson       String
+  summary              String
+  generatedAt          DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+}
+
+model AdminReview {
+  id                   String             @id @default(cuid())
+  studentExaminationId String             @unique
+  studentExamination   StudentExamination @relation(fields: [studentExaminationId], references: [id], onDelete: Cascade)
+  reviewerId           String?
+  reviewer             Administrator?     @relation(fields: [reviewerId], references: [id])
+  status               String             @default("PENDING")
+  remarks              String?
+  reviewedAt           DateTime?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorId     String?
+  actor       User?    @relation(fields: [actorId], references: [id])
+  action      String
+  targetType  String
+  targetId    String?
+  detailsJson String?
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+
+  @@index([actorId])
+  @@index([createdAt])
+}
+
+model Notification {
+  id               String   @id @default(cuid())
+  recipientId      String?
+  recipient        User?    @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  title            String
+  message          String
+  severity         String   @default("INFO")
+  category         String
+  relatedSessionId String?
+  isRead           Boolean  @default(false)
+  createdAt        DateTime @default(now())
+
+  @@index([recipientId, isRead])
+  @@index([createdAt])
+}
