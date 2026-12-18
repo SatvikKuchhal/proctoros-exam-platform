@@ -31,12 +31,11 @@
 
 ```mermaid
 flowchart LR
-  Student["Student Browser\n(Next.js + MediaPipe + WebAudio + ScreenCapture)"] -->|"HTTPS REST APIs\n(Auth, Answers, Events, Snapshots)"| Server["Node.js Express + Next.js\n(or Cloudflare Workers)"]
-  Student <-->|"Socket.IO / HTTP Heartbeat"| Server
+  Student["Student Browser\n(Next.js + MediaPipe + WebAudio + ScreenCapture)"] <-->|"HTTPS APIs + Socket.IO"| Server["Node.js Express + Next.js\n(or Cloudflare Workers)"]
+  Admin["Admin & Proctor Console\n(Live Grid, Forensics, Reports)"] <-->|"HTTPS + Socket.IO"| Server
   Server -->|"Prisma ORM"| DB[("SQLite / PostgreSQL / D1")]
   Server -->|"Live Session Cache"| Cache[("Redis / Cloudflare KV")]
-  Server -->|"Snapshots & Recordings"| Storage[("Local Disk / Cloudflare R2")]
-  Admin["Admin & Proctor Console\n(Live Grid, Forensics, Reports)"] <-->|"Socket.IO + REST"| Server
+  Server -->|"Snapshots & Media"| Storage[("Local Disk / Cloudflare R2")]
 ```
 
 ---
