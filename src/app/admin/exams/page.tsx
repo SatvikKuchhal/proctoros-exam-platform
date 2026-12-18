@@ -91,6 +91,9 @@ export default function AdminExamsPage() {
     requireMicrophone: true,
     requireScreenShare: true,
     requireFullscreen: true,
+    maxTabViolations: 5,
+    awaySnapshotSeconds: 25,
+    publishResults: true,
     status: "ACTIVE",
     assignTarget: "ALL",
   });
@@ -411,6 +414,26 @@ export default function AdminExamsPage() {
                 <option value="SCHEDULED">SCHEDULED</option>
                 <option value="DRAFT">DRAFT</option>
               </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium">Max Tab Violations (Auto-Submit)</label>
+              <Input
+                type="number"
+                min={1}
+                max={50}
+                value={form.maxTabViolations}
+                onChange={(e) => setForm({ ...form, maxTabViolations: Number(e.target.value) })}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium">Away Snapshot Interval (sec)</label>
+              <Input
+                type="number"
+                min={10}
+                max={300}
+                value={form.awaySnapshotSeconds}
+                onChange={(e) => setForm({ ...form, awaySnapshotSeconds: Number(e.target.value) })}
+              />
             </div>
             <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-medium">Assign To Students</label>

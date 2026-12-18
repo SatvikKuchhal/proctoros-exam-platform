@@ -1,11 +1,36 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
+import katex from "katex";
+
+function renderMathText(raw: string): string {
+  const escaped = raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+
+  // Replace display math $$...$$ first, then inline math $...$
+  return escaped
+    .replace(/\$\$([\s\S]+?)\$\$/g, (_m, tex) => {
+      try {
+        return katex.renderToString(tex.trim(), { displayMode: true, throwOnError: false });
+      } catch {
+        return tex;
+      }
+    })
+    .replace(/\$([^$\n]+?)\$/g, (_m, tex) => {
+      try {
+        return katex.renderToString(tex.trim(), { displayMode: false, throwOnError: false });
+      } catch {
+        return tex;
+      }
+    });
+}
 
 /**
- * Renders exam question text (and optional diagram) inside a closed Shadow DOM
- * so external browser extensions cannot trivially scrape `document.body.innerText`
- * or `querySelector`.
+ * Renders exam question text (with LaTeX math via KaTeX and optional diagram)
+ * inside a closed Shadow DOM so external browser extensions cannot trivially
+ * scrape `document.body.innerText` or `querySelector`.
  */
 export function ProtectedPrompt({
   text,
@@ -27,6 +52,10 @@ export function ProtectedPrompt({
 
     const shadow = shadowRef.current;
     shadow.innerHTML = "";
+
+    const katexLink = document.createElement("link");
+    katexLink.rel = "stylesheet";
+    katexLink.href = "https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css";
 
     const style = document.createElement("style");
     style.textContent = `
@@ -62,7 +91,7 @@ export function ProtectedPrompt({
 
     const p = document.createElement("div");
     p.className = "prompt";
-    p.textContent = text;
+    p.innerHTML = renderMathText(text);
     wrap.appendChild(p);
 
     if (imageUrl) {
@@ -77,6 +106,7 @@ export function ProtectedPrompt({
       wrap.appendChild(img);
     }
 
+    shadow.appendChild(katexLink);
     shadow.appendChild(style);
     shadow.appendChild(wrap);
   }, [text, imageUrl]);

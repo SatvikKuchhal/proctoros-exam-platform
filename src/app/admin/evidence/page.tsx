@@ -2,8 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { ShieldAlert, ExternalLink, Clock, Camera } from "lucide-react";
-import { Badge, Card } from "@/components/ui/primitives";
+import { ShieldAlert, ExternalLink, Clock, Camera, Trash2 } from "lucide-react";
+import { Badge, Button, Card } from "@/components/ui/primitives";
 import { formatDateTime } from "@/lib/utils";
 
 interface EvidenceSession {
@@ -34,24 +34,49 @@ interface RecordingItem {
 export default function EvidenceCenterPage() {
   const [sessions, setSessions] = useState<EvidenceSession[]>([]);
   const [recordings, setRecordings] = useState<RecordingItem[]>([]);
+  const [cleanupNotice, setCleanupNotice] = useState("");
 
-  useEffect(() => {
+  function loadEvidence() {
     fetch("/api/admin/evidence")
       .then((r) => r.json())
       .then((d) => {
         setSessions(d.sessions || []);
         setRecordings(d.recordings || []);
       });
+  }
+
+  useEffect(() => {
+    loadEvidence();
   }, []);
+
+  async function handleCleanupExpired() {
+    const res = await fetch("/api/admin/recordings/cleanup", { method: "POST" });
+    if (res.ok) {
+      const d = await res.json();
+      setCleanupNotice(`Cleaned ${d.deletedCount} expired recording(s) (${d.deletedFiles} file(s)).`);
+      loadEvidence();
+    }
+  }
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">Examination Evidence Center</h1>
-        <p className="text-xs text-[var(--muted-foreground)]">
-          Authorized review of examination recordings, timestamped snapshots, AI risk flags, and retention policies.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">Examination Evidence Center</h1>
+          <p className="text-xs text-[var(--muted-foreground)]">
+            Authorized review of examination recordings, timestamped snapshots, AI risk flags, and retention policies.
+          </p>
+        </div>
+        <Button variant="outline" size="sm" onClick={handleCleanupExpired}>
+          <Trash2 className="h-3.5 w-3.5" /> Clean Expired Media
+        </Button>
       </div>
+
+      {cleanupNotice && (
+        <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-400">
+          {cleanupNotice}
+        </div>
+      )}
 
       {/* Recordings / Snapshots */}
       <Card className="p-5">

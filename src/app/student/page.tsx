@@ -262,10 +262,18 @@ export default function StudentDashboardPage() {
                         </Badge>
                       </td>
                       <td className="px-4 py-3 text-right font-mono font-semibold">
-                        <span className="inline-flex items-center gap-1 text-emerald-400">
-                          <Award className="h-3.5 w-3.5" />
-                          {se.score ?? 0}/{se.totalMarks ?? se.examination.totalMarks} ({se.percentage ?? 0}%)
-                        </span>
+                        <div className="inline-flex items-center gap-3">
+                          <span className="inline-flex items-center gap-1 text-emerald-400">
+                            <Award className="h-3.5 w-3.5" />
+                            {se.score ?? 0}/{se.totalMarks ?? se.examination.totalMarks} ({se.percentage ?? 0}%)
+                          </span>
+                          <Link
+                            href={`/student/results/${se.id}`}
+                            className="text-xs font-sans font-medium text-indigo-400 hover:underline"
+                          >
+                            View Details
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   ))}

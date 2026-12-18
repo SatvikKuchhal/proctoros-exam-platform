@@ -26,6 +26,9 @@ const createExamSchema = z.object({
   recordScreen: z.boolean().default(false),
   recordAudio: z.boolean().default(false),
   retentionDays: z.number().int().min(1).max(365).default(30),
+  maxTabViolations: z.number().int().min(1).max(50).default(5),
+  awaySnapshotSeconds: z.number().int().min(10).max(300).default(25),
+  publishResults: z.boolean().default(true),
   status: z.enum(["DRAFT", "SCHEDULED", "ACTIVE", "COMPLETED", "ARCHIVED"]).default("SCHEDULED"),
   assignTarget: z.string().optional(), // "ALL", "NONE", or a batchId
 });
@@ -94,6 +97,9 @@ export async function POST(req: NextRequest) {
         recordScreen: data.recordScreen,
         recordAudio: data.recordAudio,
         retentionDays: data.retentionDays,
+        maxTabViolations: data.maxTabViolations,
+        awaySnapshotSeconds: data.awaySnapshotSeconds,
+        publishResults: data.publishResults,
         status: data.status,
         createdById: adminId,
       },

@@ -95,6 +95,8 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
   const riskScoreRef = useRef<number>(0);
   const latestEventRef = useRef<string>("Monitoring active");
   const startTimestampRef = useRef<number>(Date.now());
+  const examEndTimeMsRef = useRef<number>(Date.now() + 3600 * 1000);
+  const peerRef = useRef<RTCPeerConnection | null>(null);
 
   const [webcamActive, setWebcamActive] = useState(false);
   const [micActive, setMicActive] = useState(false);
@@ -103,6 +105,10 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
   const [savingIndicator, setSavingIndicator] = useState("");
   const [lockoutReason, setLockoutReason] = useState<string | null>(null);
   const [tabViolationCount, setTabViolationCount] = useState(0);
+  const [maxTabViolations, setMaxTabViolations] = useState(5);
+  const [awaySnapshotSec, setAwaySnapshotSec] = useState(25);
+  const [proctorWarning, setProctorWarning] = useState<string | null>(null);
+  const [codeOutput, setCodeOutput] = useState<string>("");
 
   // Load exam & student metadata
   useEffect(() => {
@@ -123,8 +129,12 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
           setRequireMic(ex.requireMicrophone);
           setRequireScreen(ex.requireScreenShare);
           setRequireFullscreen(ex.requireFullscreen);
+          setMaxTabViolations(ex.maxTabViolations ?? 5);
+          setAwaySnapshotSec(ex.awaySnapshotSeconds ?? 25);
           setQuestions(ex.questions || []);
-          setRemainingSeconds(examData.remainingSeconds ?? ex.durationMinutes * 60);
+          const rem = examData.remainingSeconds ?? ex.durationMinutes * 60;
+          setRemainingSeconds(rem);
+          examEndTimeMsRef.current = Date.now() + rem * 1000;
 
           // Hydrate saved answers
           const hydrated: Record<string, AnswerState> = {};
@@ -336,6 +346,44 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
       });
     });
 
+    socket.on("proctor:warning", (payload: { message: string }) => {
+      if (payload?.message) setProctorWarning(payload.message);
+    });
+
+    socket.on("webrtc:request", async () => {
+      try {
+        peerRef.current?.close();
+        const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+        peerRef.current = pc;
+        const stream = webcamStreamRef.current;
+        if (stream) {
+          stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+        }
+        pc.onicecandidate = (ev) => {
+          if (ev.candidate) {
+            socket.emit("webrtc:ice", { sessionId, candidate: ev.candidate, target: "admin" });
+          }
+        };
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        socket.emit("webrtc:offer", { sessionId, offer });
+      } catch {
+        // ignore WebRTC error
+      }
+    });
+
+    socket.on("webrtc:answer", async (data: { sessionId: string; answer: RTCSessionDescriptionInit }) => {
+      if (data.sessionId === sessionId && peerRef.current) {
+        await peerRef.current.setRemoteDescription(new RTCSessionDescription(data.answer)).catch(() => {});
+      }
+    });
+
+    socket.on("webrtc:ice", async (data: { sessionId: string; candidate: RTCIceCandidateInit; target: string }) => {
+      if (data.sessionId === sessionId && data.target === "student" && peerRef.current && data.candidate) {
+        await peerRef.current.addIceCandidate(new RTCIceCandidate(data.candidate)).catch(() => {});
+      }
+    });
+
     // Initialize AI Vision Engine
     const vision = new VisionProctorEngine();
     visionRef.current = vision;
@@ -374,8 +422,9 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
       }, 350);
     };
 
-    // Browser & Environment listeners (Tab Lock + Periodic 25s Away Snapshots + 5-Strike Auto-Submit)
-    const MAX_TAB_VIOLATIONS = 5;
+    // Browser & Environment listeners (Tab Lock + Periodic Away Snapshots + Configurable Auto-Submit)
+    const MAX_TAB_VIOLATIONS = maxTabViolations;
+    const AWAY_SNAP_MS = awaySnapshotSec * 1000;
     let lastViolationAt = 0;
     let lastAwaySnapAt = 0;
     let violationCountLocal = 0;
@@ -440,7 +489,7 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
     const awayMonitorTimer = setInterval(() => {
       if (awayStartedAtRef.current && (document.hidden || !document.hasFocus())) {
         const now = Date.now();
-        if (now - lastAwaySnapAt >= 25000) {
+        if (now - lastAwaySnapAt >= AWAY_SNAP_MS) {
           lastAwaySnapAt = now;
           const totalAway = Math.round((now - awayStartedAtRef.current) / 1000);
           captureScreenSnapshot("PROLONGED_TAB_AWAY");
@@ -464,7 +513,28 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
       setOnline(false);
       logProctoringEvent("NETWORK_DISCONNECT", "NETWORK", "HIGH", "Internet connection interrupted.", 1.0);
     };
-    const onOnline = () => setOnline(true);
+    const onOnline = async () => {
+      setOnline(true);
+      try {
+        const key = `proctoros_offline_queue_${examinationId}`;
+        const raw = localStorage.getItem(key);
+        if (raw) {
+          const queued: Record<string, AnswerState> = JSON.parse(raw);
+          for (const [qId, ans] of Object.entries(queued)) {
+            await fetch(`/api/student/exams/${examinationId}/answer`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ questionId: qId, ...ans }),
+            });
+          }
+          localStorage.removeItem(key);
+          setSavingIndicator("Offline answers synced");
+          setTimeout(() => setSavingIndicator(""), 2000);
+        }
+      } catch {
+        // ignore sync error
+      }
+    };
     const onClipboard = (e: ClipboardEvent) => {
       e.preventDefault();
       logProctoringEvent("CLIPBOARD_ATTEMPT", "BROWSER", "MEDIUM", `Blocked ${e.type} attempt during examination.`, 0.98);
@@ -665,13 +735,19 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(heartbeatPayload),
-        }).catch(() => {});
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => {
+            if (d?.warning?.message) setProctorWarning(d.warning.message);
+          })
+          .catch(() => {});
       }
     }, 4000);
 
     return () => {
       clearInterval(heartbeatTimer);
       clearInterval(awayMonitorTimer);
+      peerRef.current?.close();
       if (audioTimer) clearInterval(audioTimer);
       audioCtx?.close().catch(() => {});
       document.removeEventListener("visibilitychange", onVisibility);
@@ -694,18 +770,16 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
     };
   }, [phase, sessionId, studentExamId, studentName, studentCode, examTitle, questions.length, requireFullscreen, webcamActive, micActive, screenActive, answers, logProctoringEvent]);
 
-  // Countdown Timer & Auto-submit
+  // Wall-clock accurate Countdown Timer & Auto-submit
   useEffect(() => {
     if (phase !== "EXAM") return;
     const timer = setInterval(() => {
-      setRemainingSeconds((prev) => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          handleSubmitExam(true);
-          return 0;
-        }
-        return prev - 1;
-      });
+      const rem = Math.max(0, Math.floor((examEndTimeMsRef.current - Date.now()) / 1000));
+      setRemainingSeconds(rem);
+      if (rem <= 0) {
+        clearInterval(timer);
+        handleSubmitExam(true);
+      }
     }, 1000);
     return () => clearInterval(timer);
   }, [phase, handleSubmitExam]);
@@ -727,20 +801,46 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
     }
     setAnswers((prev) => ({ ...prev, [questionId]: updated }));
     setSavingIndicator("Saving...");
-    await fetch(`/api/student/exams/${examinationId}/answer`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        questionId,
-        selectedOptionIds: updated.selectedOptionIds,
-        numericalAnswer: updated.numericalAnswer,
-        textAnswer: updated.textAnswer,
-        codeAnswer: updated.codeAnswer,
-        isMarkedForReview: updated.isMarkedForReview,
-      }),
-    });
-    setSavingIndicator("Saved");
-    setTimeout(() => setSavingIndicator(""), 1500);
+    try {
+      const res = await fetch(`/api/student/exams/${examinationId}/answer`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          questionId,
+          selectedOptionIds: updated.selectedOptionIds,
+          numericalAnswer: updated.numericalAnswer,
+          textAnswer: updated.textAnswer,
+          codeAnswer: updated.codeAnswer,
+          isMarkedForReview: updated.isMarkedForReview,
+        }),
+      });
+      if (!res.ok) throw new Error("Save failed");
+      setSavingIndicator("Saved");
+      setTimeout(() => setSavingIndicator(""), 1500);
+    } catch {
+      const key = `proctoros_offline_queue_${examinationId}`;
+      const existing = JSON.parse(localStorage.getItem(key) || "{}");
+      existing[questionId] = updated;
+      localStorage.setItem(key, JSON.stringify(existing));
+      setSavingIndicator("Queued offline");
+    }
+  }
+
+  function runSampleCode(code: string) {
+    const logs: string[] = [];
+    const fakeConsole = {
+      log: (...args: unknown[]) => logs.push(args.map((a) => String(a)).join(" ")),
+      error: (...args: unknown[]) => logs.push(`ERROR: ${args.map((a) => String(a)).join(" ")}`),
+    };
+    try {
+      const cleaned = code.replace(/export\s+/g, "").replace(/:\s*(number|string|boolean|any|void|\{[^}]*\})/g, "");
+      const fn = new Function("console", `"use strict";\n${cleaned}`);
+      const res = fn(fakeConsole);
+      if (res !== undefined) logs.push(`Return: ${JSON.stringify(res)}`);
+      setCodeOutput(logs.length > 0 ? logs.join("\n") : "Executed successfully (no console output).");
+    } catch (err) {
+      setCodeOutput(`Runtime Error: ${(err as Error).message}`);
+    }
   }
 
   if (phase === "LOADING") {
@@ -1105,9 +1205,17 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
 
               {/* CODE */}
               {q.type === "CODE" && (
-                <div>
-                  <div className="mb-1.5 flex items-center justify-between text-xs text-[var(--muted-foreground)]">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs text-[var(--muted-foreground)]">
                     <span>Code Editor ({q.codeLanguage || "typescript"})</span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => runSampleCode(currentAnswer?.codeAnswer || "")}
+                    >
+                      Run Code (JS/TS Sandbox)
+                    </Button>
                   </div>
                   <Textarea
                     rows={12}
@@ -1118,6 +1226,11 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
                     }
                     className="font-mono text-xs bg-zinc-950 text-zinc-100"
                   />
+                  {codeOutput && (
+                    <pre className="rounded-lg border border-[var(--border)] bg-zinc-900 p-3 font-mono text-[11px] text-emerald-400 whitespace-pre-wrap">
+                      {codeOutput}
+                    </pre>
+                  )}
                 </div>
               )}
 
@@ -1186,7 +1299,8 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
                 <h2 className="text-lg font-bold text-red-400">Tab / Window Lockout Triggered</h2>
                 <p className="text-xs text-[var(--muted-foreground)]">{lockoutReason}</p>
                 <div className="rounded-lg bg-red-500/10 p-2.5 text-xs font-medium text-red-300">
-                  Recorded Focus / Tab Violations: {tabViolationCount} / 5 (Auto-submits at 5)
+                  Recorded Focus / Tab Violations: {tabViolationCount} / {maxTabViolations} (Auto-submits at{" "}
+                  {maxTabViolations})
                 </div>
                 <Button
                   className="w-full"
@@ -1200,6 +1314,18 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
                   Return to Full-Screen Exam
                 </Button>
               </Card>
+            </div>
+          )}
+
+          {proctorWarning && (
+            <div className="fixed bottom-5 right-5 z-50 max-w-sm rounded-xl border border-amber-500/50 bg-zinc-950 p-4 shadow-xl text-xs space-y-2">
+              <div className="flex items-center justify-between text-amber-400 font-semibold">
+                <span>Live Proctor Warning</span>
+                <button onClick={() => setProctorWarning(null)} className="text-zinc-400 hover:text-white cursor-pointer">
+                  Dismiss
+                </button>
+              </div>
+              <p className="text-zinc-200">{proctorWarning}</p>
             </div>
           )}
 

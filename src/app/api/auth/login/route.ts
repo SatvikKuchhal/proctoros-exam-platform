@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { redis } from "@/lib/redis";
 import {
   AUTH_COOKIE_NAME,
   RoleName,
@@ -23,8 +24,20 @@ export async function POST(req: NextRequest) {
     }
 
     const { email, password } = parsed.data;
+    const normalizedEmail = email.toLowerCase().trim();
+    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
+    const lockKey = `auth:fail:${normalizedEmail}:${ip}`;
+    const failCountRaw = await redis.get(lockKey);
+    const failCount = failCountRaw ? parseInt(failCountRaw, 10) : 0;
+    if (failCount >= 5) {
+      return NextResponse.json(
+        { error: "Too many failed login attempts. Please try again in 15 minutes." },
+        { status: 429 }
+      );
+    }
+
     const user = await prisma.user.findUnique({
-      where: { email: email.toLowerCase().trim() },
+      where: { email: normalizedEmail },
       include: {
         role: true,
         student: true,
@@ -33,20 +46,24 @@ export async function POST(req: NextRequest) {
     });
 
     if (!user || !user.isActive) {
+      await redis.set(lockKey, String(failCount + 1), "EX", 900);
       return NextResponse.json({ error: "Invalid credentials." }, { status: 401 });
     }
 
     const valid = await verifyPassword(password, user.passwordHash);
     if (!valid) {
+      await redis.set(lockKey, String(failCount + 1), "EX", 900);
       await recordAuditLog({
         actorId: user.id,
         action: "LOGIN_FAILED",
         targetType: "User",
         targetId: user.id,
-        ipAddress: req.headers.get("x-forwarded-for") || "127.0.0.1",
+        ipAddress: ip,
       });
       return NextResponse.json({ error: "Invalid credentials." }, { status: 401 });
     }
+
+    await redis.del(lockKey);
 
     await prisma.user.update({
       where: { id: user.id },

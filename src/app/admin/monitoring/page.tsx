@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { io, Socket } from "socket.io-client";
 import {
@@ -15,6 +15,9 @@ import {
   AlertTriangle,
   ExternalLink,
   RefreshCw,
+  MessageSquareWarning,
+  Video,
+  X,
 } from "lucide-react";
 import { Badge, Button, Card } from "@/components/ui/primitives";
 import { formatDuration } from "@/lib/utils";
@@ -58,6 +61,10 @@ export default function LiveMonitoringPage() {
   const [sessions, setSessions] = useState<LiveCard[]>([]);
   const [alerts, setAlerts] = useState<LiveAlert[]>([]);
   const [connected, setConnected] = useState(false);
+  const [liveWatchSession, setLiveWatchSession] = useState<LiveCard | null>(null);
+  const socketRef = useRef<Socket | null>(null);
+  const peerRef = useRef<RTCPeerConnection | null>(null);
+  const liveVideoRef = useRef<HTMLVideoElement | null>(null);
 
   async function fetchLive() {
     const res = await fetch("/api/admin/monitoring/live");
@@ -71,6 +78,7 @@ export default function LiveMonitoringPage() {
     fetchLive();
 
     const socket: Socket = io({ path: "/socket.io" });
+    socketRef.current = socket;
 
     socket.on("connect", () => {
       setConnected(true);
@@ -120,13 +128,63 @@ export default function LiveMonitoringPage() {
       setSessions((prev) => prev.filter((s) => s.sessionId !== sessionId));
     });
 
+    socket.on("webrtc:offer", async (data: { sessionId: string; offer: RTCSessionDescriptionInit }) => {
+      try {
+        peerRef.current?.close();
+        const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+        peerRef.current = pc;
+        pc.ontrack = (ev) => {
+          if (liveVideoRef.current && ev.streams[0]) {
+            liveVideoRef.current.srcObject = ev.streams[0];
+          }
+        };
+        pc.onicecandidate = (ev) => {
+          if (ev.candidate) {
+            socket.emit("webrtc:ice", { sessionId: data.sessionId, candidate: ev.candidate, target: "student" });
+          }
+        };
+        await pc.setRemoteDescription(new RTCSessionDescription(data.offer));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        socket.emit("webrtc:answer", { sessionId: data.sessionId, answer });
+      } catch {
+        // ignore WebRTC negotiation error
+      }
+    });
+
+    socket.on("webrtc:ice", async (data: { sessionId: string; candidate: RTCIceCandidateInit; target: string }) => {
+      if (data.target === "admin" && peerRef.current && data.candidate) {
+        await peerRef.current.addIceCandidate(new RTCIceCandidate(data.candidate)).catch(() => {});
+      }
+    });
+
     const interval = setInterval(fetchLive, 5000);
 
     return () => {
       clearInterval(interval);
+      peerRef.current?.close();
       socket.disconnect();
     };
   }, []);
+
+  async function handleSendWarning(e: React.MouseEvent, s: LiveCard) {
+    e.preventDefault();
+    e.stopPropagation();
+    const msg = window.prompt(`Send live warning to ${s.studentName}:`, "Please keep your eyes on the screen and remain in full-screen mode.");
+    if (!msg) return;
+    await fetch("/api/admin/monitoring/warn", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId: s.sessionId, message: msg }),
+    });
+  }
+
+  function handleWatchLive(e: React.MouseEvent, s: LiveCard) {
+    e.preventDefault();
+    e.stopPropagation();
+    setLiveWatchSession(s);
+    socketRef.current?.emit("webrtc:request", { sessionId: s.sessionId });
+  }
 
   return (
     <div className="space-y-6">
@@ -286,6 +344,24 @@ export default function LiveMonitoringPage() {
                             />
                           </div>
                         )}
+                        <div className="flex gap-2 pt-2 border-t border-[var(--border)]">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="flex-1 text-[11px] h-7"
+                            onClick={(e) => handleSendWarning(e, s)}
+                          >
+                            <MessageSquareWarning className="h-3 w-3" /> Warn
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            className="flex-1 text-[11px] h-7"
+                            onClick={(e) => handleWatchLive(e, s)}
+                          >
+                            <Video className="h-3 w-3" /> Watch Live
+                          </Button>
+                        </div>
                       </div>
                     </Card>
                   </Link>
@@ -328,6 +404,32 @@ export default function LiveMonitoringPage() {
           )}
         </Card>
       </div>
+
+      {/* Live WebRTC Stream Modal */}
+      {liveWatchSession && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6 backdrop-blur-sm">
+          <Card className="w-full max-w-2xl overflow-hidden">
+            <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-3">
+              <div>
+                <h3 className="text-sm font-semibold">Live WebRTC Stream — {liveWatchSession.studentName}</h3>
+                <p className="text-[11px] text-[var(--muted-foreground)]">{liveWatchSession.examTitle}</p>
+              </div>
+              <button
+                onClick={() => {
+                  peerRef.current?.close();
+                  setLiveWatchSession(null);
+                }}
+                className="cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="bg-zinc-950 aspect-video flex items-center justify-center">
+              <video ref={liveVideoRef} autoPlay playsInline className="h-full w-full object-contain" />
+            </div>
+          </Card>
+        </div>
+      )}
     </div>
   );
 }

@@ -24,7 +24,14 @@ export async function POST(req: NextRequest) {
       data: { lastHeartbeatAt: new Date() },
     });
 
-    return NextResponse.json({ ok: true });
+    const warnRaw = await redis.get(`proctor:warn:${payload.sessionId}`);
+    let warning = null;
+    if (warnRaw) {
+      warning = JSON.parse(warnRaw);
+      await redis.del(`proctor:warn:${payload.sessionId}`);
+    }
+
+    return NextResponse.json({ ok: true, warning });
   } catch {
     return NextResponse.json({ error: "Heartbeat failed" }, { status: 500 });
   }

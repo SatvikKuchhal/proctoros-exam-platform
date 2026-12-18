@@ -98,6 +98,9 @@ model Examination {
   recordScreen       Boolean              @default(false)
   recordAudio        Boolean              @default(false)
   retentionDays      Int                  @default(30)
+  maxTabViolations   Int                  @default(5)
+  awaySnapshotSeconds Int                 @default(25)
+  publishResults     Boolean              @default(true)
   status             String               @default("SCHEDULED") // DRAFT, SCHEDULED, ACTIVE, COMPLETED, ARCHIVED
   createdById        String
   createdBy          Administrator        @relation(fields: [createdById], references: [id])

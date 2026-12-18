@@ -157,6 +157,10 @@ async function bootstrap() {
     });
 
     // WebRTC signaling relay for optional live P2P stream
+    socket.on("webrtc:request", (data: { sessionId: string }) => {
+      io.to(`session:${data.sessionId}`).emit("webrtc:request", data);
+    });
+
     socket.on("webrtc:offer", (data: { sessionId: string; offer: unknown }) => {
       io.to("admins").emit("webrtc:offer", data);
     });

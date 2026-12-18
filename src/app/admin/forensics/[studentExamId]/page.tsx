@@ -14,7 +14,7 @@ import {
   CheckCircle2,
   AlertTriangle,
 } from "lucide-react";
-import { Badge, Button, Card, Textarea } from "@/components/ui/primitives";
+import { Badge, Button, Card, Input, Textarea } from "@/components/ui/primitives";
 import { formatDateTime, formatDuration } from "@/lib/utils";
 
 interface ForensicsResponse {
@@ -34,7 +34,27 @@ interface ForensicsResponse {
         user: { name: string; email: string; lastLoginAt: string | null };
         batch: { name: string; code: string } | null;
       };
-      examination: { title: string; code: string; durationMinutes: number };
+      examination: {
+        title: string;
+        code: string;
+        durationMinutes: number;
+        questions: {
+          id: string;
+          type: string;
+          prompt: string;
+          marks: number;
+          options: { id: string; label: string; isCorrect: boolean }[];
+        }[];
+      };
+      answers: {
+        id: string;
+        questionId: string;
+        selectedOptionIds: string | null;
+        numericalAnswer: number | null;
+        textAnswer: string | null;
+        codeAnswer: string | null;
+        marksAwarded: number | null;
+      }[];
       sessions: {
         id: string;
         ipAddress: string | null;
@@ -119,16 +139,41 @@ export default function StudentForensicsPage({
   const [reviewStatus, setReviewStatus] = useState("REVIEWED");
   const [remarks, setRemarks] = useState("");
   const [savedNotice, setSavedNotice] = useState("");
+  const [gradeInputs, setGradeInputs] = useState<Record<string, string>>({});
+  const [gradeNotice, setGradeNotice] = useState("");
 
   async function loadForensics() {
     const res = await fetch(`/api/admin/forensics/${studentExamId}`);
     if (res.ok) {
       const d: ForensicsResponse = await res.json();
       setData(d.forensics);
+      const initialGrades: Record<string, string> = {};
+      for (const ans of d.forensics.studentExam.answers || []) {
+        initialGrades[ans.id] = ans.marksAwarded !== null && ans.marksAwarded !== undefined ? String(ans.marksAwarded) : "0";
+      }
+      setGradeInputs(initialGrades);
       if (d.forensics.studentExam.adminReview) {
         setReviewStatus(d.forensics.studentExam.adminReview.status);
         setRemarks(d.forensics.studentExam.adminReview.remarks || "");
       }
+    }
+  }
+
+  async function handleSaveGrades(e: React.FormEvent) {
+    e.preventDefault();
+    if (!data) return;
+    const grades = (data.studentExam.answers || []).map((a) => ({
+      answerId: a.id,
+      marksAwarded: Number(gradeInputs[a.id] ?? a.marksAwarded ?? 0),
+    }));
+    const res = await fetch(`/api/admin/forensics/${studentExamId}/grade`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ grades }),
+    });
+    if (res.ok) {
+      setGradeNotice("Grades saved & examination marked EVALUATED.");
+      loadForensics();
     }
   }
 
@@ -484,6 +529,77 @@ export default function StudentForensicsPage({
           )}
         </Card>
       </div>
+
+      {/* Student Answers & Manual Grading */}
+      <Card className="p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+          <div>
+            <h2 className="text-sm font-semibold">Student Responses &amp; Manual Grading</h2>
+            <p className="text-[11px] text-[var(--muted-foreground)]">
+              Evaluate Descriptive and Code responses or adjust marks. Saving updates total score and sets status to EVALUATED.
+            </p>
+          </div>
+          {gradeNotice && <Badge variant="success">{gradeNotice}</Badge>}
+        </div>
+
+        <form onSubmit={handleSaveGrades} className="space-y-4">
+          {studentExam.examination.questions?.map((q, idx) => {
+            const ans = studentExam.answers?.find((a) => a.questionId === q.id);
+            const selectedIds: string[] = ans?.selectedOptionIds ? JSON.parse(ans.selectedOptionIds) : [];
+            const selectedLabels = q.options
+              .filter((o) => selectedIds.includes(o.id))
+              .map((o) => o.label)
+              .join(", ");
+
+            return (
+              <div key={q.id} className="rounded-lg border border-[var(--border)] p-4 text-xs space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold">Q{idx + 1}.</span>
+                    <Badge variant="outline">{q.type}</Badge>
+                    <span className="text-[var(--muted-foreground)]">Max {q.marks} marks</span>
+                  </div>
+                  {ans && (
+                    <div className="flex items-center gap-2">
+                      <span className="text-[var(--muted-foreground)]">Awarded:</span>
+                      <Input
+                        type="number"
+                        step="0.5"
+                        min={-q.marks}
+                        max={q.marks}
+                        value={gradeInputs[ans.id] ?? "0"}
+                        onChange={(e) => setGradeInputs({ ...gradeInputs, [ans.id]: e.target.value })}
+                        className="h-7 w-20 text-xs font-mono"
+                      />
+                    </div>
+                  )}
+                </div>
+                <p className="text-sm">{q.prompt}</p>
+                {!ans ? (
+                  <p className="italic text-[var(--muted-foreground)]">No response submitted.</p>
+                ) : q.type === "CODE" ? (
+                  <pre className="overflow-x-auto rounded bg-zinc-950 p-3 font-mono text-[11px] text-zinc-100">
+                    {ans.codeAnswer || "(empty)"}
+                  </pre>
+                ) : q.type === "DESCRIPTIVE" ? (
+                  <div className="rounded bg-[var(--muted)]/40 p-3 whitespace-pre-wrap">
+                    {ans.textAnswer || "(empty)"}
+                  </div>
+                ) : q.type === "NUMERICAL" ? (
+                  <div className="font-mono">Answer: {ans.numericalAnswer ?? "—"}</div>
+                ) : (
+                  <div>Selected: {selectedLabels || "—"}</div>
+                )}
+              </div>
+            );
+          })}
+          {studentExam.answers?.length > 0 && (
+            <div className="flex justify-end">
+              <Button type="submit">Save Grades &amp; Finalize Evaluation</Button>
+            </div>
+          )}
+        </form>
+      </Card>
     </div>
   );
 }
