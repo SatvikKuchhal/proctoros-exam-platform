@@ -49,7 +49,7 @@ flowchart LR
   Automatically verifies Internet connectivity, Browser compatibility, Device compatibility, Camera availability/permission, Microphone availability/permission, Webcam functionality, Microphone functionality, Screen-sharing availability/permission (`displaySurface: "monitor"`), and Screen-sharing functionality with `PASSED`, `FAILED`, or `PERMISSION_REQUIRED` statuses.
 - **Explicit Consent:** Clearly discloses what telemetry and media are collected and requires explicit student consent before initializing `ExamSession`.
 - **Distraction-Free Exam Interface:**
-  - Supports **5 question types**: `MCQ`, `MULTI_SELECT`, `NUMERICAL`, `DESCRIPTIVE`, and `CODE`.
+  - Supports **5 question types**: `MCQ`, `MULTI_SELECT`, `NUMERICAL`, `DESCRIPTIVE`, and `CODE`, with clean diagram/image rendering for both question prompts (inside Closed Shadow DOM) and answer options.
   - Features a live countdown timer with **auto-submit on expiration**, question navigation palette (Answered, Marked for Review, Unvisited), automatic answer saving, and a live webcam status indicator.
 
 ### 2. Multi-Layered Anti-Cheat & AI Proctoring
@@ -82,7 +82,7 @@ At exam start, ProctorOS collects legitimate browser and connection metadata:
 ### 5. Admin & Proctor Portal
 - **Overview (`/admin`):** 8 live KPIs, Recharts event-category bar chart, AI risk pie chart, recent exams, and alert feed.
 - **Live Monitoring (`/admin/monitoring`):** Real-time grid of active students with Green/Yellow/Red status cards, live webcam previews, mic/screen/network badges, answer progress, risk score, and latest captured shared-screen snapshots.
-- **Examination Management (`/admin/exams`):** Create, edit, duplicate, delete, configure proctoring rules, assign batches or all students, and bulk-import questions via **CSV, Excel (`.xlsx`/`.xls`), or PDF (`.pdf`)**.
+- **Examination Management (`/admin/exams`):** Create, edit, duplicate, delete, configure proctoring rules, assign batches or all students, attach diagrams/images to both questions and MCQ/Multi-Select options, and bulk-import questions via **CSV, Excel (`.xlsx`/`.xls`), or PDF (`.pdf`)** (supports both a zero-key local parser and optional **Gemini 2.5 Flash** AI extraction for multi-column, math-heavy, or scanned PDFs via `GEMINI_API_KEY`).
 - **Student & Batch Management (`/admin/students`):** Add individuals, bulk-import students via CSV, manage batches, and view exam histories.
 - **Forensics (`/admin/forensics/[studentExamId]`), Evidence Center (`/admin/evidence`), Reports (`/admin/reports`), & Audit Logs (`/admin/audit`):** Chronological event timelines, media evidence with retention policies, Super Admin audit logs, and **PDF / CSV / Excel** report exports.
 
