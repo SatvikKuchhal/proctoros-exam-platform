@@ -20,6 +20,7 @@ import { formatDateTime } from "@/lib/utils";
 interface OptionItem {
   id?: string;
   label: string;
+  imageUrl?: string | null;
   isCorrect: boolean;
 }
 
@@ -27,6 +28,7 @@ interface QuestionItem {
   id: string;
   type: string;
   prompt: string;
+  imageUrl?: string | null;
   marks: number;
   negativeMarks: number;
   codeLanguage?: string;
@@ -97,18 +99,28 @@ export default function AdminExamsPage() {
   const [qForm, setQForm] = useState({
     type: "MCQ",
     prompt: "",
+    imageUrl: "",
     marks: 5,
     negativeMarks: 0,
     correctNumerical: "",
     codeLanguage: "typescript",
     codeStarter: "// Write your solution here\n",
     options: [
-      { label: "", isCorrect: true },
-      { label: "", isCorrect: false },
-      { label: "", isCorrect: false },
-      { label: "", isCorrect: false },
+      { label: "", imageUrl: "", isCorrect: true },
+      { label: "", imageUrl: "", isCorrect: false },
+      { label: "", imageUrl: "", isCorrect: false },
+      { label: "", imageUrl: "", isCorrect: false },
     ],
   });
+
+  function readImageFile(file: File | undefined, onLoaded: (dataUrl: string) => void) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") onLoaded(reader.result);
+    };
+    reader.readAsDataURL(file);
+  }
 
   async function loadData() {
     setLoading(true);
@@ -192,11 +204,12 @@ export default function AdminExamsPage() {
     const payload: Record<string, unknown> = {
       type: qForm.type,
       prompt: qForm.prompt,
+      imageUrl: qForm.imageUrl || undefined,
       marks: Number(qForm.marks),
       negativeMarks: Number(qForm.negativeMarks),
     };
     if (qForm.type === "MCQ" || qForm.type === "MULTI_SELECT") {
-      payload.options = qForm.options.filter((o) => o.label.trim() !== "");
+      payload.options = qForm.options.filter((o) => o.label.trim() !== "" || o.imageUrl !== "");
     } else if (qForm.type === "NUMERICAL") {
       payload.correctNumerical = Number(qForm.correctNumerical);
     } else if (qForm.type === "CODE") {
@@ -210,7 +223,13 @@ export default function AdminExamsPage() {
       body: JSON.stringify(payload),
     });
     if (res.ok) {
-      setQForm({ ...qForm, prompt: "", correctNumerical: "" });
+      setQForm({
+        ...qForm,
+        prompt: "",
+        imageUrl: "",
+        correctNumerical: "",
+        options: qForm.options.map((o, idx) => ({ label: "", imageUrl: "", isCorrect: idx === 0 })),
+      });
       openExamDetail(selectedExam.id);
       loadData();
     }
@@ -265,7 +284,9 @@ export default function AdminExamsPage() {
       });
       const d = await res.json();
       if (res.ok) {
-        setMessage(`Imported ${d.importedCount} question(s) from PDF.`);
+        setMessage(
+          `Imported ${d.importedCount} question(s) from PDF (${d.method === "gemini-ai" ? "Gemini AI" : "Local Parser"}).`
+        );
         openExamDetail(selectedExam.id);
         loadData();
       } else {
@@ -616,16 +637,34 @@ export default function AdminExamsPage() {
                   </button>
                 </div>
                 <p className="mt-1.5 text-sm">{q.prompt}</p>
+                {q.imageUrl && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={q.imageUrl}
+                    alt="Question diagram"
+                    className="mt-2 max-h-44 w-auto rounded border border-[var(--border)] bg-white p-1 object-contain"
+                  />
+                )}
                 {q.options?.length > 0 && (
                   <ul className="mt-2 grid gap-1 sm:grid-cols-2">
                     {q.options.map((o, oi) => (
                       <li
                         key={oi}
-                        className={`rounded px-2 py-1 ${
+                        className={`rounded px-2 py-1 space-y-1 ${
                           o.isCorrect ? "bg-emerald-500/15 text-emerald-400" : "bg-[var(--muted)]/40"
                         }`}
                       >
-                        {o.label} {o.isCorrect ? "✓" : ""}
+                        <div>
+                          {o.label} {o.isCorrect ? "✓" : ""}
+                        </div>
+                        {o.imageUrl && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={o.imageUrl}
+                            alt={o.label || "Option diagram"}
+                            className="max-h-24 w-auto rounded border border-[var(--border)] bg-white p-0.5 object-contain"
+                          />
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -673,7 +712,22 @@ export default function AdminExamsPage() {
               </div>
             </div>
             <div>
-              <label className="mb-1 block text-[11px] font-medium">Question Prompt</label>
+              <div className="mb-1 flex items-center justify-between">
+                <label className="text-[11px] font-medium">Question Prompt</label>
+                <label className="cursor-pointer text-[11px] text-indigo-400 hover:underline">
+                  {qForm.imageUrl ? "Change Question Diagram" : "+ Attach Question Diagram"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) =>
+                      readImageFile(e.target.files?.[0], (dataUrl) =>
+                        setQForm({ ...qForm, imageUrl: dataUrl })
+                      )
+                    }
+                  />
+                </label>
+              </div>
               <Textarea
                 required
                 rows={2}
@@ -681,36 +735,91 @@ export default function AdminExamsPage() {
                 onChange={(e) => setQForm({ ...qForm, prompt: e.target.value })}
                 placeholder="Enter question text..."
               />
+              {qForm.imageUrl && (
+                <div className="mt-2 flex items-center gap-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={qForm.imageUrl}
+                    alt="Question preview"
+                    className="max-h-28 rounded border border-[var(--border)] bg-white p-1 object-contain"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setQForm({ ...qForm, imageUrl: "" })}
+                    className="text-xs text-red-400 hover:underline"
+                  >
+                    Remove diagram
+                  </button>
+                </div>
+              )}
             </div>
 
             {(qForm.type === "MCQ" || qForm.type === "MULTI_SELECT") && (
               <div className="grid gap-2 sm:grid-cols-2">
                 {qForm.options.map((opt, idx) => (
-                  <div key={idx} className="flex items-center gap-2">
-                    <input
-                      type={qForm.type === "MCQ" ? "radio" : "checkbox"}
-                      name="correctOpt"
-                      checked={opt.isCorrect}
-                      onChange={() => {
-                        const updated = qForm.options.map((o, i) =>
-                          qForm.type === "MCQ"
-                            ? { ...o, isCorrect: i === idx }
-                            : i === idx
-                            ? { ...o, isCorrect: !o.isCorrect }
-                            : o
-                        );
-                        setQForm({ ...qForm, options: updated });
-                      }}
-                    />
-                    <Input
-                      placeholder={`Option ${idx + 1}`}
-                      value={opt.label}
-                      onChange={(e) => {
-                        const updated = [...qForm.options];
-                        updated[idx] = { ...updated[idx], label: e.target.value };
-                        setQForm({ ...qForm, options: updated });
-                      }}
-                    />
+                  <div key={idx} className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type={qForm.type === "MCQ" ? "radio" : "checkbox"}
+                        name="correctOpt"
+                        checked={opt.isCorrect}
+                        onChange={() => {
+                          const updated = qForm.options.map((o, i) =>
+                            qForm.type === "MCQ"
+                              ? { ...o, isCorrect: i === idx }
+                              : i === idx
+                              ? { ...o, isCorrect: !o.isCorrect }
+                              : o
+                          );
+                          setQForm({ ...qForm, options: updated });
+                        }}
+                      />
+                      <Input
+                        placeholder={`Option ${idx + 1}`}
+                        value={opt.label}
+                        onChange={(e) => {
+                          const updated = [...qForm.options];
+                          updated[idx] = { ...updated[idx], label: e.target.value };
+                          setQForm({ ...qForm, options: updated });
+                        }}
+                      />
+                      <label className="shrink-0 cursor-pointer rounded border border-[var(--border)] px-2 py-1.5 text-[10px] hover:bg-[var(--muted)]">
+                        {opt.imageUrl ? "Img ✓" : "+Img"}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) =>
+                            readImageFile(e.target.files?.[0], (dataUrl) => {
+                              const updated = [...qForm.options];
+                              updated[idx] = { ...updated[idx], imageUrl: dataUrl };
+                              setQForm({ ...qForm, options: updated });
+                            })
+                          }
+                        />
+                      </label>
+                    </div>
+                    {opt.imageUrl && (
+                      <div className="flex items-center gap-2 pl-6">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={opt.imageUrl}
+                          alt={`Option ${idx + 1}`}
+                          className="h-12 rounded border border-[var(--border)] bg-white p-0.5 object-contain"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const updated = [...qForm.options];
+                            updated[idx] = { ...updated[idx], imageUrl: "" };
+                            setQForm({ ...qForm, options: updated });
+                          }}
+                          className="text-[10px] text-red-400 hover:underline"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

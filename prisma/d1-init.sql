@@ -93,6 +93,7 @@ CREATE TABLE "Question" (
     "examinationId" TEXT NOT NULL,
     "type" TEXT NOT NULL,
     "prompt" TEXT NOT NULL,
+    "imageUrl" TEXT,
     "codeLanguage" TEXT,
     "codeStarter" TEXT,
     "marks" REAL NOT NULL DEFAULT 1,
@@ -110,6 +111,7 @@ CREATE TABLE "Option" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "questionId" TEXT NOT NULL,
     "label" TEXT NOT NULL,
+    "imageUrl" TEXT,
     "isCorrect" BOOLEAN NOT NULL DEFAULT false,
     "orderIndex" INTEGER NOT NULL DEFAULT 0,
     CONSTRAINT "Option_questionId_fkey" FOREIGN KEY ("questionId") REFERENCES "Question" ("id") ON DELETE CASCADE ON UPDATE CASCADE

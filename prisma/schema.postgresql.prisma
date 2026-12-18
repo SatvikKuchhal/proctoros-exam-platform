@@ -122,6 +122,7 @@ model Question {
   examination        Examination @relation(fields: [examinationId], references: [id], onDelete: Cascade)
   type               String
   prompt             String
+  imageUrl           String?
   codeLanguage       String?
   codeStarter        String?
   marks              Float       @default(1)
@@ -142,6 +143,7 @@ model Option {
   questionId String
   question   Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
   label      String
+  imageUrl   String?
   isCorrect  Boolean  @default(false)
   orderIndex Int      @default(0)
 

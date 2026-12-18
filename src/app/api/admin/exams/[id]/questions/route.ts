@@ -25,6 +25,7 @@ export async function POST(
         examinationId: id,
         type: q.type || "MCQ",
         prompt: q.prompt,
+        imageUrl: q.imageUrl || null,
         codeLanguage: q.codeLanguage || null,
         codeStarter: q.codeStarter || null,
         marks: Number(q.marks ?? 1),
@@ -35,8 +36,9 @@ export async function POST(
         numericalTolerance: Number(q.numericalTolerance ?? 0.01),
         options: Array.isArray(q.options)
           ? {
-              create: q.options.map((opt: { label: string; isCorrect: boolean }, idx: number) => ({
+              create: q.options.map((opt: { label: string; imageUrl?: string; isCorrect: boolean }, idx: number) => ({
                 label: opt.label,
+                imageUrl: opt.imageUrl || null,
                 isCorrect: Boolean(opt.isCorrect),
                 orderIndex: idx,
               })),

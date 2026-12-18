@@ -33,6 +33,7 @@ export async function GET(
               id: true,
               type: true,
               prompt: true,
+              imageUrl: true,
               codeLanguage: true,
               codeStarter: true,
               marks: true,
@@ -43,6 +44,7 @@ export async function GET(
                 select: {
                   id: true,
                   label: true,
+                  imageUrl: true,
                   orderIndex: true,
                   // Explicitly omit isCorrect from student payload
                 },

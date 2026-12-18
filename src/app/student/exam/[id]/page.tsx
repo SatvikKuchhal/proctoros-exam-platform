@@ -38,11 +38,12 @@ interface Question {
   id: string;
   type: "MCQ" | "MULTI_SELECT" | "NUMERICAL" | "DESCRIPTIVE" | "CODE";
   prompt: string;
+  imageUrl?: string | null;
   codeLanguage?: string;
   codeStarter?: string;
   marks: number;
   negativeMarks: number;
-  options: { id: string; label: string }[];
+  options: { id: string; label: string; imageUrl?: string | null }[];
 }
 
 interface AnswerState {
@@ -972,7 +973,7 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
                 </div>
               </div>
 
-              <ProtectedPrompt text={q.prompt} />
+              <ProtectedPrompt text={q.prompt} imageUrl={q.imageUrl} />
 
               {/* MCQ */}
               {q.type === "MCQ" && (
@@ -997,7 +998,21 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
                             saveAnswer(q.id, { ...currentAnswer, selectedOptionIds: [opt.id] })
                           }
                         />
-                        <span>{opt.label}</span>
+                        <div className="space-y-2">
+                          <span>{opt.label}</span>
+                          {opt.imageUrl && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={opt.imageUrl}
+                              alt={opt.label || "Option diagram"}
+                              draggable={false}
+                              onError={(e) => {
+                                (e.currentTarget as HTMLImageElement).style.display = "none";
+                              }}
+                              className="max-h-40 w-auto rounded-md border border-[var(--border)] bg-white p-1 object-contain"
+                            />
+                          )}
+                        </div>
                       </label>
                     );
                   })}
@@ -1029,7 +1044,21 @@ export default function StudentExamPage({ params }: { params: Promise<{ id: stri
                             saveAnswer(q.id, { ...currentAnswer, selectedOptionIds: next });
                           }}
                         />
-                        <span>{opt.label}</span>
+                        <div className="space-y-2">
+                          <span>{opt.label}</span>
+                          {opt.imageUrl && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={opt.imageUrl}
+                              alt={opt.label || "Option diagram"}
+                              draggable={false}
+                              onError={(e) => {
+                                (e.currentTarget as HTMLImageElement).style.display = "none";
+                              }}
+                              className="max-h-40 w-auto rounded-md border border-[var(--border)] bg-white p-1 object-contain"
+                            />
+                          )}
+                        </div>
                       </label>
                     );
                   })}

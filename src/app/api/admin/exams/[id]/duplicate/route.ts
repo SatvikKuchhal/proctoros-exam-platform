@@ -62,6 +62,7 @@ export async function POST(
         create: source.questions.map((q) => ({
           type: q.type,
           prompt: q.prompt,
+          imageUrl: q.imageUrl,
           codeLanguage: q.codeLanguage,
           codeStarter: q.codeStarter,
           marks: q.marks,
@@ -73,6 +74,7 @@ export async function POST(
           options: {
             create: q.options.map((o) => ({
               label: o.label,
+              imageUrl: o.imageUrl,
               isCorrect: o.isCorrect,
               orderIndex: o.orderIndex,
             })),
